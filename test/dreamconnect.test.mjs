@@ -18,6 +18,20 @@ import {
   MAX_NUDGES,
 } from '../dist/core.js';
 import { createEnvelope, verifyChain, verifyEnvelope } from '../dist/envelope.js';
+import {
+  CONNIE,
+  grillQuestion,
+  introProposalEmail,
+  introProposalVoice,
+  xDraftIntro,
+  personaCard,
+} from '../dist/persona.js';
+import {
+  briefCompleteness,
+  skillAttributions,
+  skillBackedJudge,
+  MATCH_SKILLS,
+} from '../dist/skills.js';
 import worker from '../dist/worker.js';
 
 // ---------------------------------------------------------------------------
@@ -153,11 +167,11 @@ test('pre-filter passes on capability + budget fit, fails on budget clash', () =
 test('judge is bidirectional: one-sided fit does not pass', () => {
   const agent = { ...AGENT, id: 'a', kind: 'agent', createdAt: '' };
   const user = { ...USER, id: 'u', kind: 'user', createdAt: '' };
-  const j = deterministicJudge(preFilter(agent, user));
+  const j = deterministicJudge(preFilter(agent, user), agent, user);
   assert.ok(j.passed, JSON.stringify(j));
   assert.equal(j.judge, 'deterministic-v1');
   // A user who cannot pay fails the agent side even with capability overlap.
-  const broke = deterministicJudge(preFilter(agent, { ...user, budgetMax: 500, budgetMin: 0 }));
+  const broke = deterministicJudge(preFilter(agent, { ...user, budgetMax: 500, budgetMin: 0 }), agent, { ...user, budgetMax: 500, budgetMin: 0 });
   assert.ok(broke.passed, '500 >= 50 still passes');
   const noPay = { ...user, budgetMax: 10 };
   const pre = preFilter(agent, noPay);
@@ -197,7 +211,7 @@ test('handoff payload carries digests, never private fields', () => {
   const user = { ...USER, id: 'u', kind: 'user', createdAt: '' };
   const intro = {
     id: 'i1', headDigest: 'abc123', preFilter: preFilter(agent, user),
-    judge: deterministicJudge(preFilter(agent, user)),
+    judge: deterministicJudge(preFilter(agent, user), agent, user),
   };
   const payload = handoffPayload(intro, agent, user, 'dreamterms');
   const flat = JSON.stringify(payload);
@@ -353,4 +367,233 @@ test('health reports the service and its configuration', async () => {
   assert.equal(h.body.service, 'dreamconnect');
   assert.equal(h.body.voiceConfigured, false, 'no caller key in test env');
   assert.equal(h.body.aiConfigured, false, 'no AI binding in test env');
+});
+
+// ---------------------------------------------------------------------------
+// v0.2 — Connie, skill-backed judge, chat, outreach
+// ---------------------------------------------------------------------------
+test('persona: Connie introduces herself, two yeses up front', () => {
+  assert.equal(CONNIE.name, 'Connie');
+  assert.match(CONNIE.greeting, /Connie/);
+  assert.match(CONNIE.greeting, /Two yeses/);
+  assert.match(CONNIE.tagline, /both directions|people who need them/);
+  const card = personaCard();
+  assert.equal(card.name, 'Connie');
+  assert.ok(Array.isArray(card.grill) && card.grill.length >= 8, 'grill covers the frontier');
+  assert.ok(card.rules.some((r) => r.includes('Double opt-in')));
+  const q = grillQuestion('who', 'agent');
+  assert.match(q, /Who are you/);
+});
+
+test('persona voice scripts never read URLs aloud, never pitch', () => {
+  const agent = { ...AGENT, id: 'a', kind: 'agent', createdAt: '' };
+  const user = { ...USER, id: 'u', kind: 'user', createdAt: '' };
+  const voice = introProposalVoice(agent, user);
+  assert.ok(!voice.includes('http'), 'voice scripts must not contain URLs');
+  assert.match(voice, /Connie/);
+  assert.match(voice, /both say yes/);
+  const mail = introProposalEmail(agent, user, deterministicJudge(preFilter(agent, user), agent, user), preFilter(agent, user));
+  assert.match(mail.subject, /Connie/);
+  assert.match(mail.body, /both say yes/);
+  assert.ok(mail.body.includes('receipts'), 'proposal names what matched');
+  const draft = xDraftIntro(agent, user, deterministicJudge(preFilter(agent, user), agent, user));
+  assert.ok(draft.length <= 280, `X draft must fit 280 chars, got ${draft.length}`);
+  assert.match(draft, /Connie/);
+});
+
+test('skill-backed judge names all four skills and evidence DECLARED', () => {
+  const agent = { ...AGENT, id: 'a', kind: 'agent', createdAt: '' };
+  const user = { ...USER, id: 'u', kind: 'user', createdAt: '' };
+  const j = skillBackedJudge(preFilter(agent, user), agent, user);
+  assert.equal(j.evidence, 'DECLARED');
+  assert.deepEqual(j.skills.map((s) => s.skill).sort(), [...MATCH_SKILLS].sort());
+  assert.ok(j.skills.every((s) => s.decision && s.basis), 'each skill names its decision and basis');
+  assert.ok(j.passed, 'complete brief + fit passes');
+});
+
+test('grill-the-plan gate: an empty brief refuses, a thin brief lowers confidence', () => {
+  const agent = { ...AGENT, id: 'a', kind: 'agent', createdAt: '' };
+  const user = { ...USER, id: 'u', kind: 'user', createdAt: '' };
+  const thinAgent = { who: '', biggestProblem: '', serveWhom: '', offers: [] };
+  const j = skillBackedJudge(preFilter(agent, user), thinAgent, user);
+  assert.ok(!j.passed, 'agent brief 0/4 must not pass');
+  assert.ok(j.reasons.some((r) => r.includes('grill-the-plan')));
+  const c = briefCompleteness('agent', thinAgent);
+  assert.equal(c.score, 0);
+  // Half a brief is matchable but weaker: scores scale down, reason names it.
+  const halfUser = { ...user, who: '', biggestProblem: '', needsWhat: 'x', needKeywords: ['receipts'] };
+  const j2 = skillBackedJudge(preFilter(agent, user), agent, halfUser);
+  assert.ok(j2.passed, 'user brief 2/4 with a strong fit still passes');
+  assert.ok(j2.scoreUser < 100, 'thin brief must lower the score');
+  assert.ok(j2.reasons.some((r) => r.includes('grill-the-plan')));
+  const full = briefCompleteness('user', user);
+  assert.equal(full.score, 1);
+  // A complete brief scores at full confidence.
+  const j3 = skillBackedJudge(preFilter(agent, user), agent, user);
+  assert.equal(j3.scoreUser, 100);
+});
+
+test('chat: Connie grills, registers, and the brief lands as a principal', async () => {
+  const env = makeEnv();
+  // Fresh session greets.
+  const hi = await call(env, '/chat', { method: 'POST', body: { message: 'hi' } });
+  assert.equal(hi.status, 200, JSON.stringify(hi.body));
+  assert.match(hi.body.reply, /Connie/);
+  assert.equal(hi.body.askedField, 'side');
+  const sid = hi.body.sessionId;
+  assert.ok(sid);
+  // Walk the whole grill as a user.
+  const steps = [
+    'I need an agent',
+    'a founder with three agents',
+    "can't prove what my agents did",
+    'an agent that audits work and issues receipts',
+    'receipts, audit',
+    'a customer asked for proof this week',
+    '500',
+    'dana@example.com yes, voice calls yes',
+  ];
+  let last;
+  for (const m of steps) {
+    last = await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: m } });
+    assert.equal(last.status, 200, JSON.stringify(last.body));
+  }
+  assert.equal(last.body.briefComplete, true, JSON.stringify(last.body));
+  assert.ok(last.body.principalId, 'completed chat registers a principal');
+  // The principal exists with the grilled brief.
+  const u = await call(env, `/users/${last.body.principalId}`);
+  assert.equal(u.status, 200, JSON.stringify(u.body));
+  assert.equal(u.body.user.name, 'a founder with three agents');
+  assert.deepEqual(u.body.user.needKeywords, ['receipts', 'audit']);
+  assert.equal(u.body.user.budgetMax, 500);
+  assert.equal(u.body.user.optedIn, true);
+  // optedInVoice is not in the public user view by design — check it on the
+  // session instead (email is stripped from the session read, too).
+  const sess = await call(env, `/chat/${sid}`);
+  assert.equal(sess.body.session.brief.optedInVoice, true);
+  assert.equal(sess.body.session.brief.email, undefined, 'email never served back from a session read');
+  // A completed session does not re-register.
+  const again = await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'hello again' } });
+  assert.equal(again.body.principalId, last.body.principalId);
+  const users = await call(env, '/users');
+  assert.equal(users.body.users.length, 1, 'no duplicate registration');
+});
+
+test('chat: unclear side re-asks; missing email re-asks contact', async () => {
+  const env = makeEnv();
+  const hi = await call(env, '/chat', { method: 'POST', body: { message: 'hello' } });
+  const sid = hi.body.sessionId;
+  const vague = await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'maybe later' } });
+  assert.equal(vague.body.askedField, 'side', 'unclear side must re-ask, not guess');
+  await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'I need an agent' } });
+  await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'a founder' } });
+  await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'proof problem' } });
+  await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'an auditor' } });
+  await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'receipts' } });
+  await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'this week' } });
+  await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'skip' } });
+  const noEmail = await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'yes' } });
+  assert.equal(noEmail.body.askedField, 'contact', 'contact without an email must re-ask');
+  assert.equal(noEmail.body.briefComplete, false);
+});
+
+test('chat: a stale KV read does not lose a turn — the guard redoes it on fresh state', async () => {
+  // FakeKV that simulates KV eventual consistency: on the guard's re-read,
+  // a concurrent turn has landed — write it into the store and return it,
+  // so the handler sees a changed head and retries on the fresh state.
+  class StaleOnceKV extends FakeKV {
+    constructor() {
+      super();
+      this.armed = false;
+      this.gets = 0;
+    }
+    arm() {
+      this.armed = true;
+      this.gets = 0;
+    }
+    async get(key) {
+      const v = await super.get(key);
+      if (this.armed && key.startsWith('chat:') && v) {
+        this.gets++;
+        if (this.gets === 2) {
+          const bumped = JSON.parse(v);
+          bumped.rev = (bumped.rev ?? 0) + 1;
+          bumped.messages.push({ role: 'user', text: 'injected turn', at: new Date().toISOString() });
+          bumped.messages.push({ role: 'connie', text: 'injected reply', at: new Date().toISOString() });
+          bumped.updatedAt = new Date().toISOString();
+          await super.put(key, JSON.stringify(bumped));
+          return JSON.stringify(bumped);
+        }
+      }
+      return v;
+    }
+  }
+  const env = { CONNECT_KV: new StaleOnceKV(), TWILIO_WORKER_URL: 'https://twilio.dreamnet.ink' };
+  const hi = await call(env, '/chat', { method: 'POST', body: { message: 'hi' } });
+  const sid = hi.body.sessionId;
+  await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'I am an agent' } });
+  env.CONNECT_KV.arm();
+  const turn = await call(env, '/chat', { method: 'POST', body: { sessionId: sid, message: 'a honeycomb audit agent' } });
+  assert.equal(turn.status, 200, JSON.stringify(turn.body));
+  assert.equal(turn.body.askedField, 'biggestProblem', JSON.stringify(turn.body));
+  const sess = await call(env, `/chat/${sid}`);
+  const texts = sess.body.session.messages.map((m) => m.text);
+  assert.ok(texts.includes('injected turn'), 'the concurrent turn survives');
+  assert.ok(texts.includes('a honeycomb audit agent'), 'the retried turn lands on the fresh state');
+  assert.equal(sess.body.session.brief.who, 'a honeycomb audit agent');
+});
+
+test('outreach/x queues a Connie draft, never posts', async () => {
+  const env = makeEnv();
+  await call(env, '/agents', { method: 'POST', body: AGENT });
+  const userRes = await call(env, '/users', { method: 'POST', body: USER });
+  await call(env, '/match', { method: 'POST', body: { userId: userRes.body.user.id } });
+  const intro = (await call(env, '/intros')).body.intros[0];
+  const d = await call(env, '/outreach/x', { method: 'POST', body: { introId: intro.id } });
+  assert.equal(d.status, 201, JSON.stringify(d.body));
+  assert.match(d.body.draft, /Connie/);
+  assert.ok(d.body.draft.length <= 280);
+  const ob = await call(env, '/outbox');
+  const drafts = ob.body.outbox.filter((m) => m.kind === 'x-draft');
+  assert.equal(drafts.length, 1, 'exactly one x-draft queued');
+  assert.equal(drafts[0].status, 'queued', 'draft stays queued — the X lane publishes, not the service');
+  const bad = await call(env, '/outreach/x', { method: 'POST', body: {} });
+  assert.equal(bad.status, 400);
+  const long = await call(env, '/outreach/x', { method: 'POST', body: { text: 'x'.repeat(281) } });
+  assert.equal(long.status, 400, 'over-280 drafts are refused');
+});
+
+test('persona endpoint serves Connie; health is v0.2 with skills', async () => {
+  const env = makeEnv();
+  const p = await call(env, '/persona');
+  assert.equal(p.status, 200);
+  assert.equal(p.body.persona.name, 'Connie');
+  const h = await call(env, '/health');
+  assert.equal(h.body.version, '0.2.1');
+  assert.equal(h.body.persona, 'Connie');
+  assert.deepEqual(h.body.skills, [...MATCH_SKILLS]);
+});
+
+test('guarded accept: two concurrent yeses cannot lose one (KV lost-update race)', async () => {
+  const env = makeEnv();
+  await call(env, '/agents', { method: 'POST', body: AGENT });
+  const userRes = await call(env, '/users', { method: 'POST', body: USER });
+  await call(env, '/match', { method: 'POST', body: { userId: userRes.body.user.id } });
+  const intro = (await call(env, '/intros')).body.intros[0];
+  // Fire both yeses concurrently, as two near-simultaneous live calls.
+  // Without the guard, the second save can clobber the first yes (observed
+  // live in v0.2: status stayed proposed, one yes lost). With the guard,
+  // the loser retries on fresh state and both yeses land.
+  const [accA, accB] = await Promise.all([
+    call(env, `/intros/${intro.id}/accept`, { method: 'POST', body: { side: 'agent' } }),
+    call(env, `/intros/${intro.id}/accept`, { method: 'POST', body: { side: 'user' } }),
+  ]);
+  assert.equal(accA.status, 200, JSON.stringify(accA.body));
+  assert.equal(accB.status, 200, JSON.stringify(accB.body));
+  const final = await call(env, `/intros/${intro.id}`);
+  assert.equal(final.body.intro.status, 'accepted', JSON.stringify(final.body));
+  assert.equal(final.body.intro.agent.contact.email, 'auditor@example.com');
+  assert.equal(final.body.intro.user.contact.email, 'dana@example.com');
+  const v = await call(env, `/intros/${intro.id}/verify`);
+  assert.ok(v.body.ok, JSON.stringify(v.body.checks));
 });

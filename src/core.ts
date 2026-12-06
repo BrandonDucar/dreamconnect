@@ -25,6 +25,7 @@
 // attempts Workers AI first, labelling the receipt with whichever judge ran.
 
 import { createEnvelope, verifyChain, type Check, type Envelope, type ReceiptType } from './envelope.js';
+import { skillBackedJudge, type BriefShape, type SkillAttribution } from './skills.js';
 
 // ---------------------------------------------------------------------------
 // Caps (Boardy mechanism 6 — hard caps bound the queue from day one)
@@ -177,29 +178,23 @@ export interface JudgeResult {
   scoreUser: number; // 0..100 — is this good FOR the user?
   reasons: string[];
   passed: boolean; // BOTH scores >= 60 — bidirectional fit, Boardy mechanism 3
+  skills: SkillAttribution[]; // which DreamNet skills backed this decision (v0.2)
+  evidence: 'DECLARED'; // all brief inputs are self-reported, never VERIFIED (proof-gate)
 }
 
 export const JUDGE_THRESHOLD = 60;
 
-// Deterministic judge — the v0.1 judge. It scores from the same signals the
-// pre-filter used, so it cannot invent a fit the pre-filter did not see.
-// The worker attempts Workers AI first; whichever judge ran is recorded on
-// the receipt. A deterministic judgement is labelled, never presented as LLM.
-export function deterministicJudge(pre: PreFilterResult): JudgeResult {
-  const base = Math.round(pre.score * 100);
-  const scoreUser = Math.min(100, base);
-  // The agent side cares about budget fit most: a user who cannot pay is a
-  // bad match for the agent even when capabilities align.
-  const scoreAgent = Math.min(100, Math.round(base * 0.6 + (pre.budgetFit === 1 ? 40 : pre.budgetFit === 0.5 ? 20 : 0)));
-  const reasons = [...pre.reasons];
-  if (pre.budgetFit === 0) reasons.push('agent side: user cannot meet the agent price floor');
-  return {
-    judge: 'deterministic-v1',
-    scoreAgent,
-    scoreUser,
-    reasons,
-    passed: scoreAgent >= JUDGE_THRESHOLD && scoreUser >= JUDGE_THRESHOLD,
-  };
+// Deterministic judge — the v0.1 judge, skill-backed in v0.2. It scores from
+// the same signals the pre-filter used, so it cannot invent a fit the
+// pre-filter did not see. The worker attempts Workers AI first; whichever
+// judge ran is recorded on the receipt. A deterministic judgement is labelled,
+// never presented as LLM.
+export function deterministicJudge(
+  pre: PreFilterResult,
+  agentBrief: BriefShape,
+  userBrief: BriefShape,
+): JudgeResult {
+  return skillBackedJudge(pre, agentBrief, userBrief);
 }
 
 // ---------------------------------------------------------------------------

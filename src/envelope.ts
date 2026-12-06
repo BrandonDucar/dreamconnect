@@ -44,7 +44,10 @@ export type ReceiptType =
   | 'intro.handoff'
   | 'nudge.sent'
   | 'call.placed'
-  | 'cap.blocked';
+  | 'cap.blocked'
+  | 'chat.turn'
+  | 'chat.completed'
+  | 'outreach.queued';
 
 export interface Envelope {
   receiptVersion: string;
