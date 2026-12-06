@@ -230,6 +230,7 @@ async function runMatchJob(env: Env, job: MatchJob, now: Date): Promise<MatchJob
   }
 
   let created = 0;
+  let firstIntroId: string | null = null;
   let lastPre: ReturnType<typeof preFilter> | null = null;
   let lastJudge: JudgeResult | null = null;
 
@@ -326,6 +327,7 @@ async function runMatchJob(env: Env, job: MatchJob, now: Date): Promise<MatchJob
     intro.headDigest = introHead;
     intro.envelopeDigests.push(introEnv.envelopeDigest);
     await kvPut(env, `intro:${intro.id}`, intro);
+    if (firstIntroId === null) firstIntroId = intro.id;
     await kvPut(env, dayKey, introsToday + 1);
     await kvPut(env, agentCapKey, agentLifetime + 1);
     await bumpStats(env, 'proposed');
@@ -357,7 +359,7 @@ async function runMatchJob(env: Env, job: MatchJob, now: Date): Promise<MatchJob
   }
 
   job.status = created > 0 ? 'matched' : 'no-fit';
-  job.introId = created > 0 ? job.introId : null;
+  job.introId = firstIntroId;
   job.updatedAt = nowIso;
   await kvPut(env, `matchjob:${job.id}`, job);
   return job;
@@ -962,13 +964,13 @@ async function handleScheduled(event: ScheduledEvent, env: Env): Promise<void> {
       }
     }
   }
-  // Nudges: only on the daily cron (14:00 UTC) to respect "next business day".
-  if (event.cron === '0 14 * * *') {
-    try {
-      await runNudges(env, now);
-    } catch (e) {
-      console.error('scheduled nudges failed', e);
-    }
+  // Nudges run on every invocation: shouldNudge enforces the due date
+  // (next business day, 14:00 UTC) and the 3-nudge cap, so a frequent cron
+  // is safe — a nudge fires at most once per business day per intro.
+  try {
+    await runNudges(env, now);
+  } catch (e) {
+    console.error('scheduled nudges failed', e);
   }
 }
 

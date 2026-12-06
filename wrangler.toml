@@ -13,10 +13,14 @@ id = "35ab86f3ccb44a66a2cc6d861ec1cb3d"
 [ai]
 binding = "AI"
 
-# Scheduled work (Boardy mechanism 4): pending match jobs every 15 min;
-# nudges on the daily 14:00 UTC cron (next business day, up to 3, then stop).
+# Scheduled work (Boardy mechanism 4): one consolidated cron. The account is
+# on the Workers Free plan (5 cron triggers/account, 4 already used), so the
+# match-job re-runs and the nudges share a single 15-minute trigger. Nudges
+# are due-date gated in code (next business day, up to 3, then stop), so the
+# frequent trigger is safe. If the account upgrades to Workers Paid, split
+# this back into "*/15 * * * *" (jobs) + "0 14 * * *" (nudges).
 [triggers]
-crons = ["*/15 * * * *", "0 14 * * *"]
+crons = ["*/15 * * * *"]
 
 # Secrets (set by Brandon, NEVER in code):
 #   wrangler secret put TWILIO_CALLER_KEY   # bearer key for the verity-twilio-caller worker

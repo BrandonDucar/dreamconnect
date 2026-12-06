@@ -24,7 +24,7 @@ From the research in `~/workspace/research_notes/how-boardy-stays-persistent-at-
 | 1 | One shared principal | A single DreamConnect identity; state lives in KV, not in a live session |
 | 2 | Structured notes + retrieval | 10-part brief per side; deterministic pre-filter (embeddings are a later step, not faked) |
 | 3 | Double opt-in + quality gate | Two yeses required; outcomes tracked daily (attempted / accepted / declined / no-show) |
-| 4 | Async matching + scheduled nudges | Match jobs + cron (`*/15` for jobs, `0 14` daily for nudges) |
+| 4 | Async matching + scheduled nudges | Match jobs + one consolidated `*/15` cron (jobs + nudges share it — Workers Free plan allows 5 cron triggers/account and 4 are already used; nudges are due-date gated in code) |
 | 5 | Borrowed rails + email fallback | Email via the outbox (queued; delivery needs a webhook), voice via Twilio, X via the existing X lane (integration point, not built here) |
 | 6 | Hard caps | 3/day per user, 10 lifetime per agent |
 | 7 | Proactive outbound | New registrations trigger matching against the waiting side; the connector messages first (opted-in only) |
