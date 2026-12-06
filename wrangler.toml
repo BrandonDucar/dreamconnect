@@ -1,0 +1,29 @@
+name = "dreamconnect"
+main = "src/worker.ts"
+compatibility_date = "2026-12-05"
+workers_dev = true
+
+# One shared principal: state lives in KV, not in a live session.
+[[kv_namespaces]]
+binding = "CONNECT_KV"
+id = "35ab86f3ccb44a66a2cc6d861ec1cb3d"
+
+# Workers AI — the match judge. If this binding is absent, the worker falls
+# back to the deterministic judge and says so on the receipt.
+[ai]
+binding = "AI"
+
+# Scheduled work (Boardy mechanism 4): pending match jobs every 15 min;
+# nudges on the daily 14:00 UTC cron (next business day, up to 3, then stop).
+[triggers]
+crons = ["*/15 * * * *", "0 14 * * *"]
+
+# Secrets (set by Brandon, NEVER in code):
+#   wrangler secret put TWILIO_CALLER_KEY   # bearer key for the verity-twilio-caller worker
+# Optional vars (wrangler.toml [vars] or dashboard):
+#   TWILIO_WORKER_URL  (default https://twilio.dreamnet.ink)
+#   DREAMTERMS_URL     (DreamTerms service base URL, for handoffs)
+#   DREAMCLOSE_URL     (DreamClose service base URL, for handoffs)
+#   EMAIL_WEBHOOK_URL  (POST {to, subject, body} to deliver queued outbox mail)
+[vars]
+TWILIO_WORKER_URL = "https://twilio.dreamnet.ink"
