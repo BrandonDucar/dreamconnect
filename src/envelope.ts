@@ -42,6 +42,7 @@ export type ReceiptType =
   | 'intro.accepted'
   | 'intro.declined'
   | 'intro.handoff'
+  | 'intro.handoff_failed'
   | 'nudge.sent'
   | 'call.placed'
   | 'cap.blocked'

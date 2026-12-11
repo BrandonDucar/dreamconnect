@@ -57,15 +57,40 @@ class FakeKV {
   }
 }
 
-function makeEnv() {
-  return { CONNECT_KV: new FakeKV(), TWILIO_WORKER_URL: 'https://twilio.dreamnet.ink' };
+const TEST_KEY = 'test-inbound-api-key-dreamconnect-001';
+
+function okSiblingService() {
+  return {
+    async fetch(url, init) {
+      const auth = init?.headers?.authorization ?? init?.headers?.Authorization ?? '';
+      if (auth !== `Bearer ${TEST_KEY}`) {
+        return new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ ok: true, received: true }), { status: 201 });
+    },
+  };
+}
+
+function makeEnv(extra = {}) {
+  return {
+    CONNECT_KV: new FakeKV(),
+    INBOUND_API_KEY: TEST_KEY,
+    TWILIO_WORKER_URL: 'https://twilio.dreamnet.ink',
+    DREAMTERMS_SERVICE: okSiblingService(),
+    DREAMCLOSE_SERVICE: okSiblingService(),
+    ...extra,
+  };
 }
 
 async function call(env, path, opts = {}) {
+  const headers = { 'content-type': 'application/json', ...(opts.headers ?? {}) };
+  if (!opts.skipAuth && env.INBOUND_API_KEY && !headers.authorization && !headers.Authorization) {
+    headers.authorization = `Bearer ${env.INBOUND_API_KEY}`;
+  }
   const res = await worker.fetch(
     new Request(`https://dreamconnect.test${path}`, {
       method: opts.method ?? 'GET',
-      headers: { 'content-type': 'application/json', ...(opts.headers ?? {}) },
+      headers,
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     }),
     env,
@@ -262,7 +287,7 @@ test('full loop: register -> match -> propose -> double opt-in reveals contact -
   const ho = await call(env, `/intros/${intro.id}/handoff`, { method: 'POST', body: { target: 'dreamterms' } });
   assert.equal(ho.status, 200, JSON.stringify(ho.body));
   assert.equal(ho.body.handoff.target, 'dreamterms');
-  assert.equal(ho.body.handoff.remote, 'not-configured', 'no DreamTerms URL configured in test env');
+  assert.equal(ho.body.handoff.remote, 'service-binding:http-201', 'DreamTerms Service Binding accepted Bearer handoff');
 
   // Chain verifies from digests.
   const v = await call(env, `/intros/${intro.id}/verify`);
@@ -569,7 +594,7 @@ test('persona endpoint serves Connie; health is v0.2 with skills', async () => {
   assert.equal(p.status, 200);
   assert.equal(p.body.persona.name, 'Connie');
   const h = await call(env, '/health');
-  assert.equal(h.body.version, '0.2.1');
+  assert.equal(h.body.version, '0.2.2');
   assert.equal(h.body.persona, 'Connie');
   assert.deepEqual(h.body.skills, [...MATCH_SKILLS]);
 });

@@ -38,6 +38,8 @@ import {
 } from './core.js';
 import { verifyEnvelope, type Envelope } from './envelope.js';
 import { UI_HTML } from './ui.js';
+import { PRICING_HTML } from './pricing.js';
+import { authCheck } from './auth.js';
 import {
   CONNIE,
   acceptedEmail,
@@ -61,12 +63,31 @@ import {
 export interface Env {
   CONNECT_KV: KVNamespace;
   AI?: Ai;
+  INBOUND_API_KEY?: string;
   TWILIO_WORKER_URL?: string;
   TWILIO_CALLER_KEY?: string;
+  DREAMTERMS_SERVICE?: Fetcher;
+  DREAMCLOSE_SERVICE?: Fetcher;
   DREAMTERMS_URL?: string;
   DREAMCLOSE_URL?: string;
   EMAIL_WEBHOOK_URL?: string;
   HOST?: string;
+}
+
+function isWorkersDevUrl(urlStr?: string): boolean {
+  if (!urlStr) return false;
+  try {
+    return new URL(urlStr).hostname.endsWith('.workers.dev');
+  } catch {
+    return false;
+  }
+}
+
+function describeHandoffTransport(service?: Fetcher, urlStr?: string): string {
+  if (service) return 'service-binding';
+  if (!urlStr) return 'unconfigured';
+  if (isWorkersDevUrl(urlStr)) return 'blocked-workers-dev-1042';
+  return 'custom-domain';
 }
 
 const BRANDON_PHONE = '+15613378933';
@@ -913,6 +934,91 @@ function pathParts(url: URL): string[] {
   return url.pathname.split('/').filter(Boolean);
 }
 
+async function handleDemoMatch(request: Request): Promise<Response> {
+  const rawText = await request.text();
+  let body: { agent?: Record<string, unknown>; user?: Record<string, unknown> } = {};
+  if (rawText.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(rawText);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return err('demo/match body must be a JSON object', 400);
+      }
+      body = parsed as { agent?: Record<string, unknown>; user?: Record<string, unknown> };
+    } catch {
+      return err('invalid JSON body', 400);
+    }
+  }
+  const str = (v: unknown, fallback = ''): string =>
+    typeof v === 'string' ? v.trim().slice(0, 300) : fallback;
+  const strArr = (v: unknown, fallback: string[]): string[] =>
+    Array.isArray(v) ? v.map((x) => String(x ?? '').trim()).filter(Boolean).slice(0, 20) : fallback;
+  const numOrNull = (v: unknown, fallback: number | null): number | null => {
+    if (v === null) return null;
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    return fallback;
+  };
+  const now = new Date().toISOString();
+  const aIn = body.agent && typeof body.agent === 'object' && !Array.isArray(body.agent) ? body.agent : null;
+  const uIn = body.user && typeof body.user === 'object' && !Array.isArray(body.user) ? body.user : null;
+
+  const demoAgent: AgentProfile = {
+    id: 'demo-agent',
+    kind: 'agent',
+    name: str(aIn?.name, 'Sample Receipt Auditor') || 'Sample Receipt Auditor',
+    who: str(aIn?.who, aIn ? str(aIn.name, 'Demo Agent') : 'an audit agent'),
+    situation: str(aIn?.situation, 'audits agent workflows and emits SHA-256 receipts'),
+    biggestProblem: str(aIn?.biggestProblem, aIn ? 'needs verified buyers' : 'needs clients who want proof'),
+    serveWhom: str(aIn?.serveWhom, aIn ? 'teams needing verified delivery' : 'small businesses needing proof of work'),
+    whyNow: str(aIn?.whyNow, 'teams require verifiable work logs'),
+    offers: strArr(aIn?.offers, aIn ? [] : ['receipts', 'audits', 'bookkeeping']),
+    tools: strArr(aIn?.tools, ['sha256', 'proof-gate']),
+    keepPrivate: '',
+    location: str(aIn?.location, 'Remote'),
+    links: [],
+    priceMin: numOrNull(aIn?.priceMin, aIn ? null : 100),
+    priceModel: str(aIn?.priceModel, 'per-task') || 'per-task',
+    available: aIn ? aIn.available !== false : true,
+    contact: {},
+    optedIn: false,
+    createdAt: now,
+  };
+
+  const demoUser: UserProfile = {
+    id: 'demo-user',
+    kind: 'user',
+    name: str(uIn?.name, 'Sample Operations Buyer') || 'Sample Operations Buyer',
+    who: str(uIn?.who, uIn ? str(uIn.name, 'Demo Buyer') : 'a founder running three agents'),
+    situation: str(uIn?.situation, 'needs verifiable outcomes before paying'),
+    biggestProblem: str(uIn?.biggestProblem, uIn ? 'needs reliable agent verification' : 'cannot prove what agents completed'),
+    needsWhat: str(uIn?.needsWhat, uIn ? 'agent matching buyer criteria' : 'an agent that audits work and issues receipts'),
+    whyNow: str(uIn?.whyNow, 'reviewing vendor workflows this week'),
+    offers: [],
+    tools: [],
+    keepPrivate: '',
+    location: str(uIn?.location, 'Remote'),
+    links: [],
+    needKeywords: strArr(uIn?.needKeywords, uIn ? [] : ['receipts', 'audit']),
+    budgetMin: numOrNull(uIn?.budgetMin, uIn ? null : 100),
+    budgetMax: numOrNull(uIn?.budgetMax, uIn ? null : 500),
+    contact: {},
+    optedIn: false,
+    optedInVoice: false,
+    createdAt: now,
+  };
+
+  const pre = preFilter(demoAgent, demoUser);
+  const judge = deterministicJudge(pre, demoAgent, demoUser);
+  return json({
+    ok: true,
+    demo: true,
+    mutated: false,
+    agent: publicAgentView(demoAgent),
+    user: publicUserView(demoUser),
+    preFilter: pre,
+    judge,
+  });
+}
+
 async function handleFetch(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const parts = pathParts(url);
@@ -921,23 +1027,36 @@ async function handleFetch(request: Request, env: Env): Promise<Response> {
   if (method === 'GET' && parts.length === 0) {
     return new Response(UI_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }
+  if (method === 'GET' && parts.length === 1 && parts[0] === 'pricing') {
+    return new Response(PRICING_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
+  if (method === 'GET' && parts.length === 1 && parts[0] === 'favicon.ico') {
+    return new Response(null, { status: 204 });
+  }
   if (method === 'GET' && parts[0] === 'health') {
+    const termsTransport = describeHandoffTransport(env.DREAMTERMS_SERVICE, env.DREAMTERMS_URL);
+    const closeTransport = describeHandoffTransport(env.DREAMCLOSE_SERVICE, env.DREAMCLOSE_URL);
     return json({
       ok: true,
       service: 'dreamconnect',
-      version: '0.2.1',
+      version: '0.2.2',
       persona: CONNIE.name,
       avatar: true,
       skills: [...MATCH_SKILLS],
+      authConfigured: Boolean(env.INBOUND_API_KEY?.trim()),
       voiceConfigured: Boolean(env.TWILIO_WORKER_URL && env.TWILIO_CALLER_KEY),
       aiConfigured: Boolean(env.AI),
-      dreamtermsConfigured: Boolean(env.DREAMTERMS_URL),
-      dreamcloseConfigured: Boolean(env.DREAMCLOSE_URL),
+      dreamtermsConfigured: termsTransport === 'service-binding' || termsTransport === 'custom-domain',
+      dreamcloseConfigured: closeTransport === 'service-binding' || closeTransport === 'custom-domain',
+      handoffTransport: { dreamterms: termsTransport, dreamclose: closeTransport },
       emailConfigured: Boolean(env.EMAIL_WEBHOOK_URL),
     });
   }
   if (method === 'GET' && parts[0] === 'persona') {
     return json({ ok: true, persona: personaCard() });
+  }
+  if (parts.length === 2 && parts[0] === 'demo' && parts[1] === 'match' && method === 'POST') {
+    return handleDemoMatch(request);
   }
   if (parts[0] === 'chat' && method === 'POST') {
     return handleChat(env, request);
@@ -949,6 +1068,16 @@ async function handleFetch(request: Request, env: Env): Promise<Response> {
     const { email: _e, ...briefPublic } = brief;
     void _e;
     return json({ ok: true, session: { ...rest, brief: briefPublic } });
+  }
+
+  // Protected routes: every state write, outbox inspection/send, call, and
+  // handoff requires the shared INBOUND_API_KEY bearer secret (fail closed).
+  const isProtected =
+    (method !== 'GET' && parts[0] !== 'sms') ||
+    (parts[0] === 'outbox' && method === 'GET');
+  if (isProtected) {
+    const denied = authCheck(request, env);
+    if (denied) return denied;
   }
   // X outreach drafts — Connie's voice, queued for the X lane. The service
   // never posts to X itself (no X credentials in the worker); a draft is
@@ -1366,21 +1495,56 @@ async function handleFetch(request: Request, env: Env): Promise<Response> {
     const payload = handoffPayload(intro0, agent0, user0, body.target);
     // Remote call happens once, outside the retry loop — a retry must not
     // re-POST the handoff to the sibling service.
+    // Transport precedence:
+    //   1) Cloudflare Service Binding (zero Error 1042 / workers.dev hop)
+    //   2) Custom-domain HTTPS URL (non-*.workers.dev)
+    //   3) Fail closed if unconfigured or *.workers.dev without Service Binding
+    const serviceBinding = body.target === 'dreamterms' ? env.DREAMTERMS_SERVICE : env.DREAMCLOSE_SERVICE;
     const remoteBase = body.target === 'dreamterms' ? env.DREAMTERMS_URL : env.DREAMCLOSE_URL;
+    const inboundKey = env.INBOUND_API_KEY?.trim();
+    if (!inboundKey) {
+      return err('auth-not-configured: INBOUND_API_KEY required for sibling handoff', 503);
+    }
+
     let remote = 'not-configured';
-    if (remoteBase) {
+    let remoteOk = false;
+    if (serviceBinding) {
       try {
-        const r = await fetch(`${remoteBase.replace(/\/$/, '')}/handoff`, {
+        const r = await serviceBinding.fetch(`https://${body.target}.internal/handoff`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${inboundKey}`,
+          },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(5000),
         });
-        remote = `http-${r.status}`;
+        remote = `service-binding:http-${r.status}`;
+        remoteOk = r.ok;
       } catch (e) {
-        remote = `failed: ${e instanceof Error ? e.message : 'unknown'}`;
+        remote = `service-binding:failed: ${e instanceof Error ? e.message : 'unknown'}`;
+      }
+    } else if (remoteBase) {
+      if (isWorkersDevUrl(remoteBase)) {
+        remote = 'blocked: cloudflare-1042-workers-dev-disallowed';
+      } else {
+        try {
+          const r = await fetch(`${remoteBase.replace(/\/$/, '')}/handoff`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              authorization: `Bearer ${inboundKey}`,
+            },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(5000),
+          });
+          remote = `http-${r.status}`;
+          remoteOk = r.ok;
+        } catch (e) {
+          remote = `failed: ${e instanceof Error ? e.message : 'unknown'}`;
+        }
       }
     }
+
     for (let attempt = 0; attempt < 3; attempt++) {
       const intro = await kvGet<Intro>(env, `intro:${parts[1]}`);
       if (!intro) return err('unknown intro', 404);
@@ -1392,9 +1556,9 @@ async function handleFetch(request: Request, env: Env): Promise<Response> {
       const parent = intro.headDigest;
       const { envelope, headDigest } = await appendReceipt(
         {
-          receiptType: 'intro.handoff',
+          receiptType: remoteOk ? 'intro.handoff' : 'intro.handoff_failed',
           input: { introId: intro.id, target: body.target },
-          output: { payload, remote },
+          output: { payload, remote, remoteOk },
           actor: { id: 'dreamconnect', role: 'connector' },
           artifactType: 'dreamconnect.intro',
           host: hostOf(env, request),
@@ -1402,17 +1566,36 @@ async function handleFetch(request: Request, env: Env): Promise<Response> {
         parent,
       );
       await storeEnvelope(env, envelope);
-      const updated: Intro = {
-        ...intro,
-        handoff: { target: body.target, digest: envelope.envelopeDigest, at: new Date().toISOString(), remote },
-        status: 'handed-off',
-        updatedAt: new Date().toISOString(),
-        headDigest,
-        envelopeDigests: [...intro.envelopeDigests, envelope.envelopeDigest],
-      };
+      const updated: Intro = remoteOk
+        ? {
+            ...intro,
+            handoff: { target: body.target, digest: envelope.envelopeDigest, at: new Date().toISOString(), remote },
+            status: 'handed-off',
+            updatedAt: new Date().toISOString(),
+            headDigest,
+            envelopeDigests: [...intro.envelopeDigests, envelope.envelopeDigest],
+          }
+        : {
+            ...intro,
+            updatedAt: new Date().toISOString(),
+            headDigest,
+            envelopeDigests: [...intro.envelopeDigests, envelope.envelopeDigest],
+          };
       if (!(await guardSaveIntro(env, updated, parent))) {
         await sleep(400 * (attempt + 1));
         continue;
+      }
+      if (!remoteOk) {
+        return json(
+          {
+            ok: false,
+            error: remote.includes('1042') ? 'cloudflare-1042-workers-dev-disallowed' : 'remote-handoff-failed',
+            remote,
+            introStatus: updated.status,
+            receiptDigest: envelope.envelopeDigest,
+          },
+          502,
+        );
       }
       await bumpStats(env, 'handedOff');
       return json({ ok: true, handoff: updated.handoff });
@@ -1515,6 +1698,8 @@ async function handleScheduled(event: ScheduledEvent, env: Env): Promise<void> {
     console.error('scheduled nudges failed', e);
   }
 }
+
+export { SingleWriter } from './single-writer.js';
 
 export default {
   fetch: handleFetch,

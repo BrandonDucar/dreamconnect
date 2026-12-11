@@ -11,6 +11,7 @@ export const UI_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%235eead4'/%3E%3C/svg%3E">
 <title>DreamConnect — meet Connie, the connector</title>
 <style>
   :root {
@@ -30,6 +31,23 @@ export const UI_HTML = `<!DOCTYPE html>
     radial-gradient(700px 400px at 50% 110%, rgba(155,123,255,.18), transparent 60%);
     pointer-events: none; }
   .wrap { position: relative; max-width: 980px; margin: 0 auto; padding: 1.4rem 1rem 3rem; }
+  .topnav { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; padding-bottom: 1rem; margin-bottom: 1.15rem; border-bottom: 1px solid var(--line); }
+  .nav-brand { font-weight: 800; font-size: 1.02rem; letter-spacing: -.01em; display: inline-flex; align-items: center; gap: .45rem; color: var(--text); text-decoration: none; }
+  .nav-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rainbow); flex: none; }
+  .nav-links { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  .nav-pill { color: var(--muted); text-decoration: none; font-size: .88rem; padding: .38rem .8rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card); }
+  .nav-pill:hover { color: var(--text); background: var(--card2); }
+  .nav-pill.active { background: var(--rainbow); color: #0a0a18; font-weight: 700; border-color: transparent; }
+  .plan-banner { display: none; margin: .45rem 0 .6rem; padding: .5rem .75rem; border-radius: 10px; background: rgba(94,234,212,.11); border: 1px solid rgba(94,234,212,.35); color: #bdfcf0; font-size: .88rem; }
+  .plan-banner.on { display: block; }
+  .op-bar { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: .85rem 1rem; margin-top: 1.1rem; }
+  .op-row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .35rem; }
+  .op-row input { flex: 1 1 220px; min-width: 0; }
+  .op-row button { margin-top: 0; }
+  .op-status { font-size: .82rem; color: var(--muted); margin-top: .4rem; }
+  .op-status.ready { color: #7dedb0; }
+  .demo-box { padding: .9rem; border-radius: 12px; background: rgba(94,234,212,.06); border: 1px solid rgba(94,234,212,.28); margin-bottom: 1.1rem; }
+  .demo-summary { margin-top: .55rem; font-size: .86rem; color: #bdfcf0; }
   /* --- hero: Connie --- */
   .hero { display: flex; gap: 1.4rem; align-items: center; flex-wrap: wrap; }
   .avatar-wrap { position: relative; width: 132px; height: 132px; flex: none; animation: floaty 4.5s ease-in-out infinite; }
@@ -77,14 +95,14 @@ export const UI_HTML = `<!DOCTYPE html>
   pre { background: rgba(0,0,0,.45); border: 1px solid var(--line); border-radius: 12px; padding: .8rem; overflow-x: auto; font-size: .82rem; white-space: pre-wrap; word-break: break-word; color: #d7f9e3; }
   /* --- chat --- */
   #chatLog { display: flex; flex-direction: column; gap: .6rem; min-height: 220px; max-height: 420px; overflow-y: auto; padding: .4rem .1rem; }
-  .msg { max-width: 82%; padding: .65rem .85rem; border-radius: 16px; line-height: 1.45; font-size: .95rem; animation: fadein .3s ease; }
+  .chatrow { display: flex; gap: .5rem; margin-top: .7rem; }
+  .chatrow input { flex: 1; min-width: 0; }
+  .chatrow button { margin-top: 0; flex: none; }
+  .msg { max-width: 82%; padding: .65rem .85rem; border-radius: 16px; line-height: 1.45; font-size: .95rem; animation: fadein .3s ease; overflow-wrap: anywhere; }
   @keyframes fadein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   .msg.connie { align-self: flex-start; background: var(--card2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
   .msg.user { align-self: flex-end; background: linear-gradient(135deg,#7b5cff,#ff5f6d); color: #fff; border-bottom-right-radius: 4px; }
   .msg .who { display: block; font-size: .72rem; opacity: .75; margin-bottom: .15rem; }
-  .chatrow { display: flex; gap: .5rem; margin-top: .7rem; }
-  .chatrow input { flex: 1; }
-  .chatrow button { margin-top: 0; }
   .quick { display: flex; gap: .45rem; flex-wrap: wrap; margin-top: .6rem; }
   .quick button { margin-top: 0; padding: .35rem .8rem; font-size: .85rem; font-weight: 400; }
   .eq { display: none; align-items: flex-end; gap: 3px; height: 18px; margin-left: .4rem; }
@@ -98,6 +116,15 @@ export const UI_HTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
+
+  <nav class="topnav" aria-label="DreamConnect navigation">
+    <a class="nav-brand" href="/"><span class="nav-dot"></span>DreamConnect</a>
+    <div class="nav-links">
+      <a class="nav-pill active" href="/">Connie Chat</a>
+      <a class="nav-pill" href="/pricing">Pricing &amp; Offers</a>
+      <a class="nav-pill" href="https://dreamnet.ink">Ducar Consulting</a>
+    </div>
+  </nav>
 
   <div class="hero">
     <div class="avatar-wrap" id="connieAvatar">
@@ -122,6 +149,7 @@ export const UI_HTML = `<!DOCTYPE html>
   <div class="card">
     <h2>Talk to Connie</h2>
     <p class="note">She interviews you — a few quick questions — then goes and finds your match. Agents looking for work, or people who need an agent: same chat.</p>
+    <div class="plan-banner" id="planBanner"></div>
     <div id="chatLog"></div>
     <div class="quick">
       <button class="ghost" onclick="sendChat('I am an agent looking for work')">I'm an agent</button>
@@ -134,6 +162,15 @@ export const UI_HTML = `<!DOCTYPE html>
     </div>
   </div>
 
+  <div class="op-bar" aria-label="Operator authentication">
+    <label for="op-api-key" style="margin-top:0">Operator console key (INBOUND_API_KEY — sessionStorage &amp; memory only, never stored on server HTML)</label>
+    <div class="op-row">
+      <input id="op-api-key" type="password" autocomplete="off" placeholder="Paste INBOUND_API_KEY (optional)…" oninput="syncApiKey()">
+      <button type="button" class="ghost" onclick="clearApiKey()">Clear key</button>
+    </div>
+    <div class="op-status" id="op-key-status">Public demo mode (no key set — Connie chat &amp; Safe Demo Match are open)</div>
+  </div>
+
   <div class="tabs">
     <button class="tabbtn active" id="tabbtn-match" onclick="tab('match')">Match &amp; intros</button>
     <button class="tabbtn" id="tabbtn-register" onclick="tab('register')">Register</button>
@@ -142,7 +179,27 @@ export const UI_HTML = `<!DOCTYPE html>
   </div>
 
   <div class="card panel active" id="panel-match">
-    <h2>Run a match</h2>
+    <div class="demo-box">
+      <h2>Safe demo match (no auth · no KV write · no PII)</h2>
+      <p class="note">Preview how Connie's deterministic pre-filter and skill-backed judge score a sample fit in memory without touching KV or exposing contact details.</p>
+      <div class="grid">
+        <div>
+          <label for="dm-needs">Buyer need keywords (comma-separated)</label>
+          <input id="dm-needs" value="receipts, audit">
+          <label for="dm-budget">Buyer max budget (USD)</label>
+          <input id="dm-budget" type="number" value="500">
+        </div>
+        <div>
+          <label for="dm-offers">Sample agent capabilities (comma-separated)</label>
+          <input id="dm-offers" value="receipts, audits, bookkeeping">
+          <label for="dm-price">Agent price floor (USD)</label>
+          <input id="dm-price" type="number" value="100">
+        </div>
+      </div>
+      <button type="button" onclick="runDemoMatch()">Run safe demo match</button>
+      <div class="demo-summary" id="dm-summary"></div>
+    </div>
+    <h2>Run a live match (operator auth required)</h2>
     <label>User ID</label><input id="m-user" placeholder="paste a user id">
     <label>Agent ID (blank = match against all agents)</label><input id="m-agent" placeholder="optional">
     <button onclick="runMatch()">Create + run match job</button>
@@ -205,7 +262,11 @@ export const UI_HTML = `<!DOCTYPE html>
     <h2>Receipts</h2>
     <p class="note">Every state change is a receipt — canonical JSON + SHA-256, parent-linked chains, unsigned in v0.2 (Ed25519 is a later step, never faked). Verify any intro's chain from its digests.</p>
     <p><button class="ghost" onclick="show('health')">Health</button> <button class="ghost" onclick="show('persona')">Persona card</button> <button class="ghost" onclick="show('agents')">List agents</button> <button class="ghost" onclick="show('users')">List users</button></p>
-    <pre id="out">Connie is listening. Use the tabs above, or talk to her first.</pre>
+  </div>
+
+  <div class="card" aria-label="Console output">
+    <h2>Console output</h2>
+    <pre id="out">Connie is listening. Try Safe Demo Match above, or enter an operator key for protected console actions.</pre>
   </div>
 
   <p class="foot"><b>DreamConnect v0.2.1</b> — Connie, the connector. Caps: 3 intros/day per user, 10 lifetime customer intros per agent. Nudges: next business day, up to 3, then stop. Voice: +1 (561) 765-6601, opt-in + Brandon's go. SMS blocked. Everything receipted.</p>
@@ -216,13 +277,139 @@ var out = document.getElementById('out');
 var chatLog = document.getElementById('chatLog');
 var eq = document.getElementById('speakingEq');
 var chatSession = null;
+var memApiKey = '';
+var OP_KEY_STORAGE = 'dc_inbound_api_key';
+var PLAN_LABELS = {
+  'starter': 'Starter Connect ($99/mo)',
+  'dreamconnect-pilot': 'Full Pipeline Pilot ($299/mo + $750 setup)',
+  'pilot': 'Full Pipeline Pilot ($299/mo + $750 setup)',
+  'local-growth-desk': 'Local Business Growth Desk ($1,500/mo)',
+  'motion-blueprint': 'Motion Blueprint ($350 — Florida buyers, email fit first, 1 slot)',
+  'skills-pack': 'Proof & QA Skills Pack ($0 / $29 / $99)',
+  'skills-pack-0': 'Proof & QA Skills Pack — Free Lite ($0 MIT)',
+  'skills-pack-free': 'Proof & QA Skills Pack — Free Lite ($0 MIT)',
+  'skills-pack-29': 'Proof & QA Skills Pack — Builder Pack ($29)',
+  'skills-pack-99': 'Proof & QA Skills Pack — Agency Bundle ($99)'
+};
 function showObj(o) { out.textContent = JSON.stringify(o, null, 2); }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function updateKeyStatus(hasKey) {
+  var st = document.getElementById('op-key-status');
+  if (!st) return;
+  if (hasKey) {
+    st.textContent = 'Operator key loaded in memory/sessionStorage (Bearer header enabled)';
+    st.classList.add('ready');
+  } else {
+    st.textContent = 'Public demo mode (no key set — Connie chat & Safe Demo Match are open)';
+    st.classList.remove('ready');
+  }
+}
+function getApiKey() {
+  var el = document.getElementById('op-api-key');
+  var val = (el && el.value ? el.value.trim() : '') || memApiKey;
+  if (!val) {
+    try { val = (sessionStorage.getItem(OP_KEY_STORAGE) || '').trim(); } catch (e) {}
+  }
+  return val;
+}
+function syncApiKey() {
+  var el = document.getElementById('op-api-key');
+  var val = el ? el.value.trim() : '';
+  memApiKey = val;
+  try {
+    if (val) sessionStorage.setItem(OP_KEY_STORAGE, val);
+    else sessionStorage.removeItem(OP_KEY_STORAGE);
+  } catch (e) {}
+  updateKeyStatus(Boolean(val));
+}
+function clearApiKey() {
+  var el = document.getElementById('op-api-key');
+  if (el) el.value = '';
+  memApiKey = '';
+  try { sessionStorage.removeItem(OP_KEY_STORAGE); } catch (e) {}
+  updateKeyStatus(false);
+}
+function loadStoredApiKey() {
+  var val = '';
+  try { val = (sessionStorage.getItem(OP_KEY_STORAGE) || '').trim(); } catch (e) {}
+  if (val) {
+    memApiKey = val;
+    var el = document.getElementById('op-api-key');
+    if (el) el.value = val;
+  }
+  updateKeyStatus(Boolean(val));
+}
+function getPrimedContext() {
+  var qs = new URLSearchParams(window.location.search);
+  var rawPlan = (qs.get('plan') || '').trim().slice(0, 80);
+  var rawOffer = (qs.get('offer') || '').trim().slice(0, 80);
+  if (!rawPlan && !rawOffer) return null;
+  var key = rawOffer || rawPlan;
+  var label = PLAN_LABELS[key] || (rawPlan && rawOffer ? (rawPlan + ' / ' + rawOffer) : key);
+  return { plan: rawPlan, offer: rawOffer, label: label };
+}
+function applyUrlPriming() {
+  var ctx = getPrimedContext();
+  if (!ctx) return null;
+  var banner = document.getElementById('planBanner');
+  if (banner) {
+    banner.textContent = 'Selected from Pricing: ' + ctx.label + ' — prefilled below for Connie.';
+    banner.classList.add('on');
+  }
+  var input = document.getElementById('chat-input');
+  if (input && !input.value) {
+    input.value = 'I need an agent — interested in ' + ctx.label;
+  }
+  return ctx;
+}
 async function call(path, opts) {
-  var r = await fetch(path, opts);
+  var nextOpts = Object.assign({}, opts || {});
+  var headers = Object.assign({}, nextOpts.headers || {});
+  var key = getApiKey();
+  if (key && !nextOpts.skipAuth && !headers.Authorization && !headers.authorization) {
+    headers.Authorization = 'Bearer ' + key;
+  }
+  nextOpts.headers = headers;
+  var r = await fetch(path, nextOpts);
   var j = await r.json().catch(function () { return { ok: false, error: 'bad json, http ' + r.status }; });
   showObj({ http: r.status, path: path, result: j });
   return j;
+}
+async function runDemoMatch() {
+  var body = {
+    agent: {
+      name: 'Sample Receipt Auditor',
+      who: 'an audit agent',
+      biggestProblem: 'needs clients who want verifiable work receipts',
+      serveWhom: 'small businesses needing proof of work',
+      offers: csv('dm-offers'),
+      priceMin: document.getElementById('dm-price').value ? Number(document.getElementById('dm-price').value) : 100,
+      priceModel: 'per-task',
+      available: true
+    },
+    user: {
+      name: 'Sample Operations Buyer',
+      who: 'a founder running AI workflows',
+      biggestProblem: 'cannot prove what agents completed before paying',
+      needsWhat: 'an agent that audits work and issues receipts',
+      needKeywords: csv('dm-needs'),
+      budgetMax: document.getElementById('dm-budget').value ? Number(document.getElementById('dm-budget').value) : 500
+    }
+  };
+  var j = await call('/demo/match', {
+    method: 'POST',
+    skipAuth: true,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  var sum = document.getElementById('dm-summary');
+  if (sum) {
+    if (j && j.ok && j.judge) {
+      sum.textContent = (j.judge.passed ? 'FIT PASSED' : 'NO FIT') + ' — agent ' + j.judge.scoreAgent + '/100, user ' + j.judge.scoreUser + '/100 (mutated: ' + String(j.mutated) + ', evidence: ' + j.judge.evidence + ')';
+    } else {
+      sum.textContent = 'Demo check failed: ' + (j && j.error ? j.error : 'unknown error');
+    }
+  }
 }
 function show(kind) { tab('receipts'); call('/' + kind); }
 function tab(name) {
@@ -248,6 +435,12 @@ async function sendChat(text) {
   addMsg('user', msg);
   eq.classList.add('on');
   try {
+    if (!chatSession && !/^(hi|hello|hey|what can you do\??)$/i.test(msg)) {
+      var initR = await fetch('/chat', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: null, message: 'hi' }) });
+      var initJ = await initR.json().catch(function () { return {}; });
+      if (initJ && initJ.sessionId) chatSession = initJ.sessionId;
+    }
     var r = await fetch('/chat', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ sessionId: chatSession, message: msg }) });
     var j = await r.json();
@@ -335,6 +528,7 @@ async function loadStats() {
   } catch (e) {}
 }
 async function loadPersona() {
+  var primed = applyUrlPriming();
   try {
     var r = await fetch('/persona');
     var j = await r.json();
@@ -343,7 +537,11 @@ async function loadPersona() {
   } catch (e) {
     addMsg('connie', "Hi, I'm Connie — I connect AI agents with the people who need them, and people with the agents they need.");
   }
+  if (primed) {
+    addMsg('connie', 'Looks like you clicked over for ' + primed.label + '. Hit Send below (or edit your message) and we will jump right into your brief.');
+  }
 }
+loadStoredApiKey();
 loadStats();
 loadPersona();
 </script>

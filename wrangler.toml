@@ -24,19 +24,32 @@ crons = ["*/15 * * * *"]
 
 # Secrets (set by Brandon, NEVER in code):
 #   wrangler secret put TWILIO_CALLER_KEY   # bearer key for the verity-twilio-caller worker
+#   wrangler secret put INBOUND_API_KEY     # shared bearer secret across dreamconnect/dreamterms/dreamclose
+#
+# Existing live Durable Object single-writer class (preserve zero-data-loss migration).
+[[durable_objects.bindings]]
+name = "SINGLE_WRITER"
+class_name = "SingleWriter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SingleWriter"]
+
+# Service Bindings (zero Cloudflare Error 1042 — calls sibling Workers directly
+# on the same account without hitting *.workers.dev):
+[[services]]
+binding = "DREAMTERMS_SERVICE"
+service = "dreamterms"
+
+[[services]]
+binding = "DREAMCLOSE_SERVICE"
+service = "dreamclose"
+
 # Optional vars (wrangler.toml [vars] or dashboard):
 #   TWILIO_WORKER_URL  (default https://twilio.dreamnet.ink)
-#   DREAMTERMS_URL     (DreamTerms service base URL, for handoffs)
-#   DREAMCLOSE_URL     (DreamClose service base URL, for handoffs)
+#   DREAMTERMS_URL     (optional custom-domain fallback; *.workers.dev is rejected fail-closed)
+#   DREAMCLOSE_URL     (optional custom-domain fallback; *.workers.dev is rejected fail-closed)
 #   EMAIL_WEBHOOK_URL  (POST {to, subject, body} to deliver queued outbox mail)
-#     v0.2.1: the dreamconnect-mailer adapter Worker — translates the webhook
-#     JSON to AgentMail's send shape {to: [..], subject, text} and sends
-#     from verity-ai@agentmail.to. Key lives as a secret on the mailer only.
-#     The mailer is called on its CUSTOM DOMAIN (mailer.dreamnet.ink):
-#     Worker subrequests to a *.workers.dev URL 404 on this account
-#     (Cloudflare error 1042), so the workers.dev URL cannot be used here.
 [vars]
 EMAIL_WEBHOOK_URL = "https://mailer.dreamnet.ink"
 TWILIO_WORKER_URL = "https://twilio.dreamnet.ink"
-DREAMTERMS_URL = "https://dreamterms.dreamnet-intel.workers.dev"
-DREAMCLOSE_URL = "https://dreamclose.dreamnet-intel.workers.dev"
